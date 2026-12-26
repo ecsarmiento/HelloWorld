@@ -1,1 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelloWorld! — Architectural Watercolor City Builder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Sleek Top Studio Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">HW</div>
+      <div>
+        <h1>HelloWorld!</h1>
+        <p class="subtitle">Architectural Watercolor Studio</p>
+      </div>
+    </div>
 
+    <!-- Live City Telemetry -->
+    <div class="telemetry">
+      <div class="metric">
+        <span class="label">BUDGET</span>
+        <span class="value" id="stat-budget">$2,500</span>
+      </div>
+      <div class="metric">
+        <span class="label">INCOME</span>
+        <span class="value positive" id="stat-income">+$0/5s</span>
+      </div>
+      <div class="metric">
+        <span class="label">POPULATION</span>
+        <span class="value" id="stat-pop">0</span>
+      </div>
+      <div class="metric">
+        <span class="label">HAPPINESS</span>
+        <span class="value" id="stat-happy">50%</span>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="top-actions">
+      <div class="lighting-toggle" title="Time of Day">
+        <button class="light-btn active" data-time="day">Day</button>
+        <button class="light-btn" data-time="sunset">Sunset</button>
+        <button class="light-btn" data-time="night">Night</button>
+      </div>
+      <button id="btn-save" class="btn">Save</button>
+      <button id="btn-export" class="btn">Export Print</button>
+      <button id="btn-pro" class="btn btn-pro">Pro 51–100</button>
+    </div>
+  </header>
+
+  <!-- Main Drafting Workspace -->
+  <main class="workspace">
+    <!-- Left Sidebar: Architectural Catalog -->
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <h2>Materials</h2>
+        <button id="btn-bulldoze" class="btn-bulldoze" title="Right-click also bulldozes">Bulldoze</button>
+      </div>
+
+      <div class="tabs" id="cat-tabs">
+        <button class="tab active" data-cat="terrain">Terrain</button>
+        <button class="tab" data-cat="residential">Housing</button>
+        <button class="tab" data-cat="civic">Civic</button>
+        <button class="tab" data-cat="landscape">Nature</button>
+        <button class="tab pro-tab" data-cat="pro">Pro 51–100</button>
+      </div>
+
+      <div id="materials-list" class="materials-list"></div>
+
+      <div class="inspector" id="inspector">
+        <div class="inspector-title" id="insp-name">Meadow Grass</div>
+        <div class="inspector-meta" id="insp-meta">Cost: $10 • Terrain layer</div>
+        <div class="inspector-desc" id="insp-desc">Soft watercolor wash base. Build homes, roads, or parks on your plot.</div>
+      </div>
+    </aside>
+
+    <!-- Center: Drafting Canvas -->
+    <section class="canvas-area">
+      <div class="canvas-frame">
+        <canvas id="worldCanvas" width="900" height="600"></canvas>
+      </div>
+
+      <div class="status-strip">
+        <span class="mono" id="coord-readout">TILE: --, --</span>
+        <span class="hint">Left-click/drag: Build • Right-click: Bulldoze • Road adjacency boosts income +25%</span>
+        <div class="strip-btns">
+          <button id="btn-starter" class="btn-mini">Load Starter Town</button>
+          <button id="btn-clear" class="btn-mini danger">Clear</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Pro Unlock Modal -->
+  <div id="modal-pro" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Pro Architectural Pack (51–100)</h3>
+        <button class="icon-btn" id="close-pro">✕</button>
+      </div>
+      <p class="modal-text">Unlock 50 advanced structures—glass skyscrapers, botanical domes, neon boulevards, marinas, observatories, and luxury estates.</p>
+      <div class="input-group">
+        <input type="text" id="pro-code" placeholder="Enter unlock code (demo: STUDIO50)" />
+        <button id="btn-unlock-pro" class="btn btn-pro">Unlock</button>
+      </div>
+      <p class="modal-note">Individual Pro materials can also be unlocked directly with in-game city revenue.</p>
+    </div>
+  </div>
+
+  <!-- Toast Container (replaces browser alerts) -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="materials.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
