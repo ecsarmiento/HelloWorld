@@ -10,13 +10,11 @@
   --green: #6fbf8f;
   --red: #d96b6b;
 }
-
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
-
 body {
   font-family: 'Inter', system-ui, sans-serif;
   background: var(--bg);
@@ -26,11 +24,9 @@ body {
   flex-direction: column;
   overflow: hidden;
 }
-
 .mono {
   font-family: 'JetBrains Mono', monospace;
 }
-
 /* Topbar */
 .topbar {
   height: 64px;
@@ -43,13 +39,11 @@ body {
   gap: 16px;
   flex-shrink: 0;
 }
-
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-
 .brand-mark {
   width: 34px;
   height: 34px;
