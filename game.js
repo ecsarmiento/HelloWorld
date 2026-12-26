@@ -1,547 +1,539 @@
-/* ---------- STATE & CONFIG ---------- */
-const TILE_SIZE = 48;
-const COLS = 16; // 16 * 48 = 768
-const ROWS = 12; // 12 * 48 = 576
-const SAVE_KEY = "helloWorldWatercolorSave_v1";
+/* ---------- CONFIG & STATE ---------- */
+const TILE = 36;
+const COLS = 25; // 25 * 36 = 900
+const ROWS = 16; // 16 * 36 = 576 -> padded slightly or scaled to 900x600
+const SAVE_KEY = "helloWorldStudioSave_v2";
 
 const canvas = document.getElementById("worldCanvas");
 const ctx = canvas.getContext("2d");
 
+const SCALE_X = canvas.width / (COLS * TILE);
+const SCALE_Y = canvas.height / (ROWS * TILE);
+
 let state = {
-  worldName: "My Watercolor Town",
-  coins: 120,
-  lastDaily: "",
+  budget: 2500,
+  incomePerTick: 0,
+  pop: 0,
+  happiness: 50,
+  timeOfDay: "day",
   unlockedAllPro: false,
-  unlockedIds: [], // individual pro items bought with coins
-  grid: Array.from({ length: ROWS }, () => Array(COLS).fill(0)),
-  builder: {
-    name: "Edz",
-    hairColor: "#4a3b32",
-    skinColor: "#f2cfb6",
-    apronColor: "#8ab096",
-    hat: "beret",
-    x: COLS / 2,
-    y: ROWS / 2,
-    targetX: COLS / 2,
-    targetY: ROWS / 2
-  }
+  unlockedIds: [],
+  grid: Array.from({ length: ROWS }, () => Array(COLS).fill(1)),
+  lastIncomeAt: Date.now()
 };
 
-let selectedMatId = 1;
-let isEraser = false;
-let currentCat = "nature";
-let isPainting = false;
-let blooms = []; // watercolor ripple animations
-let chatBubble = null; // { text, timer }
+let selectedId = 1;
+let isBulldoze = false;
+let currentCat = "terrain";
+let isPointerDown = false;
+let hoverTile = { r: -1, c: -1 };
 
-const HAIR_COLORS = ["#4a3b32", "#2b2523", "#8c5a3c", "#c98b55", "#e8c47d", "#b85c6b", "#6e7ea8"];
-const SKIN_COLORS = ["#f9e3d2", "#f2cfb6", "#e0b191", "#c68e6c", "#9e6a4c", "#734832"];
-const APRON_COLORS = ["#8ab096", "#e89b72", "#8eb8d5", "#d9a2b8", "#e5b84b", "#b298cc"];
+/* ---------- TOASTS ---------- */
+function toast(message, isError = false) {
+  const wrap = document.getElementById("toast-container");
+  const el = document.createElement("div");
+  el.className = `toast${isError ? " error" : ""}`;
+  el.textContent = message;
+  wrap.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transform = "translateY(8px)";
+    setTimeout(() => el.remove(), 220);
+  }, 2600);
+}
 
-/* ---------- INITIALIZE & LOAD ---------- */
+/* ---------- SAVE / LOAD ---------- */
+function saveState(notify = false) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    if (notify) toast("Studio layout saved locally.");
+  } catch (err) {
+    toast("Could not save to browser storage.", true);
+  }
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      state = { ...state, ...parsed, builder: { ...state.builder, ...(parsed.builder || {}) } };
+    if (!raw) {
+      buildStarterTown(false);
+      return;
     }
-  } catch (e) {
-    console.warn("Could not load save:", e);
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed.grid) && parsed.grid.length === ROWS) {
+      state = { ...state, ...parsed };
+    }
+  } catch {
+    buildStarterTown(false);
   }
-  updateTopStats();
+  recalcTelemetry();
 }
 
-function saveState(showToast = false) {
-  localStorage.setItem(SAVE_KEY, JSON.stringify(state));
-  if (showToast) {
-    showSpeechBubble("Saved to sketchbook! 💾");
+/* ---------- ECONOMY & TELEMETRY ---------- */
+function hasAdjacentRoad(r, c) {
+  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  return dirs.some(([dr, dc]) => {
+    const nr = r + dr;
+    const nc = c + dc;
+    if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) return false;
+    const mat = MATERIALS.find(m => m.id === state.grid[nr][nc]);
+    return mat && (mat.kind === "road" || mat.kind === "crosswalk" || mat.kind === "bridge");
+  });
+}
+
+function recalcTelemetry() {
+  let pop = 0;
+  let income = 0;
+  let happyScore = 50;
+  let tilesCount = 0;
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const mat = MATERIALS.find(m => m.id === state.grid[r][c]);
+      if (!mat) continue;
+      pop += mat.pop || 0;
+      let tileInc = mat.inc || 0;
+      if (tileInc > 0 && hasAdjacentRoad(r, c)) {
+        tileInc = Math.round(tileInc * 1.25);
+      }
+      income += tileInc;
+      happyScore += mat.hap || 0;
+      if (mat.id !== 1) tilesCount++;
+    }
   }
+
+  state.pop = pop;
+  state.incomePerTick = income;
+  state.happiness = Math.max(0, Math.min(100, Math.round(happyScore / Math.max(1, 1 + tilesCount * 0.04))));
+
+  document.getElementById("stat-budget").textContent = `$${state.budget.toLocaleString()}`;
+  document.getElementById("stat-income").textContent = `+$${state.incomePerTick}/5s`;
+  document.getElementById("stat-pop").textContent = state.pop.toLocaleString();
+  document.getElementById("stat-happy").textContent = `${state.happiness}%`;
 }
 
-function updateTopStats() {
-  document.getElementById("coin-count").textContent = state.coins;
-  document.getElementById("current-world-name").textContent = state.worldName;
+setInterval(() => {
+  if (state.incomePerTick > 0) {
+    state.budget += state.incomePerTick;
+    recalcTelemetry();
+    saveState(false);
+  }
+}, 5000);
+
+/* ---------- STARTER TOWN ---------- */
+function buildStarterTown(notify = true) {
+  state.grid = Array.from({ length: ROWS }, () => Array(COLS).fill(1));
+
+  // River across the right side
+  for (let r = 0; r < ROWS; r++) {
+    state.grid[r][19] = 2;
+    state.grid[r][20] = 2;
+  }
+
+  // Main avenue & cross street
+  for (let c = 2; c < 23; c++) {
+    state.grid[7][c] = (c === 19 || c === 20) ? 27 : 25;
+  }
+  for (let r = 2; r < 14; r++) {
+    state.grid[r][10] = r === 7 ? 26 : 25;
+  }
+
+  // Bridge over river
+  state.grid[7][19] = 27;
+  state.grid[7][20] = 27;
+
+  // Residential & civic blocks
+  const blocks = [
+    [5, 4, 13], [5, 5, 14], [5, 6, 15], [5, 8, 28],
+    [9, 4, 19], [9, 5, 20], [9, 6, 21], [9, 8, 32],
+    [5, 12, 29], [5, 13, 30], [5, 14, 31],
+    [9, 12, 39], [9, 13, 44], [9, 14, 38],
+    [5, 22, 22], [9, 22, 50]
+  ];
+  blocks.forEach(([r, c, id]) => { state.grid[r][c] = id; });
+
+  recalcTelemetry();
+  saveState(false);
+  if (notify) toast("Loaded Starter Town preset.");
 }
 
-/* ---------- PAPER GRAIN TEXTURE ---------- */
-const grainCanvas = document.createElement("canvas");
-grainCanvas.width = 160;
-grainCanvas.height = 160;
-const gCtx = grainCanvas.getContext("2d");
-gCtx.fillStyle = "#fbf6ec";
-gCtx.fillRect(0, 0, 160, 160);
-for (let i = 0; i < 1600; i++) {
-  const x = Math.random() * 160;
-  const y = Math.random() * 160;
-  const alpha = Math.random() * 0.04;
-  gCtx.fillStyle = Math.random() > 0.5 ? `rgba(74,59,50,${alpha})` : `rgba(255,255,255,${alpha * 2})`;
-  gCtx.fillRect(x, y, 2, 2);
-}
-const paperPattern = ctx.createPattern(grainCanvas, "repeat");
+/* ---------- PALETTE & INSPECTOR ---------- */
+const materialsList = document.getElementById("materials-list");
+const bulldozeBtn = document.getElementById("btn-bulldoze");
 
-/* ---------- PALETTE UI ---------- */
-const materialsGrid = document.getElementById("materials-grid");
-const selectedLabel = document.getElementById("selected-label");
-const eraserBtn = document.getElementById("btn-eraser");
-
-function isMaterialUnlocked(mat) {
+function isUnlocked(mat) {
   return mat.free || state.unlockedAllPro || state.unlockedIds.includes(mat.id);
 }
 
-function renderPalette() {
-  const list = MATERIALS.filter(m => m.cat === currentCat);
-  materialsGrid.innerHTML = "";
+function updateInspector(mat) {
+  if (!mat) return;
+  document.getElementById("insp-name").textContent = mat.name;
+  const layer = mat.cat === "terrain" ? "Terrain" : "Structure";
+  const bonus = mat.inc > 0 ? ` • +$${mat.inc}/5s` : "";
+  document.getElementById("insp-meta").textContent = `Cost: $${mat.cost} • ${layer}${bonus}`;
+  document.getElementById("insp-desc").textContent = mat.desc;
+}
 
-  list.forEach(mat => {
-    const unlocked = isMaterialUnlocked(mat);
+function renderMaterials() {
+  const items = MATERIALS.filter(m => m.cat === currentCat);
+  materialsList.innerHTML = "";
+
+  items.forEach(mat => {
+    const unlocked = isUnlocked(mat);
     const btn = document.createElement("button");
-    btn.className = `mat-pan${selectedMatId === mat.id && !isEraser ? " selected" : ""}${unlocked ? "" : " locked"}`;
+    btn.className = `mat-item${!isBulldoze && selectedId === mat.id ? " selected" : ""}${unlocked ? "" : " locked"}`;
+    const priceLabel = unlocked ? `$${mat.cost}` : `🔒 $${mat.unlock || 250}`;
 
     btn.innerHTML = `
-      <div class="mat-swatch" style="background:${mat.color}">${mat.icon}</div>
+      <div class="mat-top">
+        <span class="swatch" style="background:${mat.color}"></span>
+        <span class="mat-cost">${priceLabel}</span>
+      </div>
       <div class="mat-name">${mat.name}</div>
-      ${!unlocked ? `<div class="mat-price">🔒 ${mat.price}🪙</div>` : ""}
     `;
 
     btn.addEventListener("click", () => {
+      updateInspector(mat);
       if (!unlocked) {
-        buyMaterial(mat);
-        return;
+        const fee = mat.unlock || 250;
+        if (state.budget >= fee) {
+          state.budget -= fee;
+          state.unlockedIds.push(mat.id);
+          toast(`Unlocked ${mat.name} for $${fee}.`);
+        } else {
+          toast(`Need $${fee} revenue to unlock ${mat.name}, or enter Pro code.`, true);
+          return;
+        }
       }
-      isEraser = false;
-      eraserBtn.classList.remove("active");
-      selectedMatId = mat.id;
-      selectedLabel.innerHTML = `Selected: <strong>${mat.name}</strong>`;
-      renderPalette();
+      isBulldoze = false;
+      bulldozeBtn.classList.remove("active");
+      selectedId = mat.id;
+      renderMaterials();
     });
 
-    materialsGrid.appendChild(btn);
+    materialsList.appendChild(btn);
   });
 }
 
-function buyMaterial(mat) {
-  if (state.coins >= mat.price) {
-    if (confirm(`Unlock "${mat.name}" for ${mat.price} coins?`)) {
-      state.coins -= mat.price;
-      state.unlockedIds.push(mat.id);
-      selectedMatId = mat.id;
-      isEraser = false;
-      eraserBtn.classList.remove("active");
-      selectedLabel.innerHTML = `Selected: <strong>${mat.name}</strong>`;
-      updateTopStats();
-      saveState();
-      renderPalette();
-      showSpeechBubble(`Unlocked ${mat.name}! ✨`);
-    }
-  } else {
-    alert(`You need ${mat.price} coins to unlock ${mat.name}. Claim your Daily +50 or enter a Pro code!`);
-  }
-}
-
-document.querySelectorAll(".cat-tab").forEach(tab => {
+document.querySelectorAll(".tab").forEach(tab => {
   tab.addEventListener("click", () => {
-    document.querySelectorAll(".cat-tab").forEach(t => t.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
     tab.classList.add("active");
     currentCat = tab.dataset.cat;
-    renderPalette();
+    renderMaterials();
   });
 });
 
-eraserBtn.addEventListener("click", () => {
-  isEraser = !isEraser;
-  eraserBtn.classList.toggle("active", isEraser);
-  selectedLabel.innerHTML = isEraser ? `Selected: <strong>Eraser 🧽</strong>` : `Selected: <strong>${(MATERIALS.find(m => m.id === selectedMatId) || {}).name || "Grass"}</strong>`;
-  renderPalette();
+bulldozeBtn.addEventListener("click", () => {
+  isBulldoze = !isBulldoze;
+  bulldozeBtn.classList.toggle("active", isBulldoze);
+  renderMaterials();
 });
 
-/* ---------- CANVAS DRAWING ---------- */
-function drawRoundedTile(c, x, y, size, r, color) {
-  c.beginPath();
-  c.roundRect(x + 2, y + 2, size - 4, size - 4, r);
-  c.fillStyle = color;
-  c.fill();
+/* ---------- ARCHITECTURAL WATERCOLOR RENDERER ---------- */
+function drawTile(r, c, mat) {
+  const x = c * TILE;
+  const y = r * TILE;
 
-  // Soft watercolor wash highlight
-  const grad = c.createRadialGradient(x + size * 0.3, y + size * 0.3, 2, x + size * 0.5, y + size * 0.5, size * 0.65);
-  grad.addColorStop(0, "rgba(255,255,255,0.28)");
-  grad.addColorStop(1, "rgba(74,59,50,0.08)");
-  c.fillStyle = grad;
-  c.fill();
+  // Base watercolor wash
+  ctx.fillStyle = mat.cat === "terrain" ? mat.color : "#93ad88";
+  ctx.fillRect(x, y, TILE, TILE);
 
-  // Soft sepia ink outline
-  c.strokeStyle = "rgba(74, 59, 50, 0.28)";
-  c.lineWidth = 1.4;
-  c.stroke();
-}
+  // Subtle pigment bleed
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
+  ctx.fillRect(x + 2, y + 2, TILE - 4, TILE / 2);
 
-function drawBuilder(c, px, py, scale = 1, b = state.builder) {
-  c.save();
-  c.translate(px, py);
-  c.scale(scale, scale);
-
-  // Soft ground shadow
-  c.fillStyle = "rgba(74, 59, 50, 0.16)";
-  c.beginPath();
-  c.ellipse(0, 18, 12, 5, 0, 0, Math.PI * 2);
-  c.fill();
-
-  // Body / Painter Apron
-  c.fillStyle = b.apronColor;
-  c.strokeStyle = "#4a3b32";
-  c.lineWidth = 1.6;
-  c.beginPath();
-  c.roundRect(-10, 0, 20, 18, 6);
-  c.fill();
-  c.stroke();
-
-  // Head
-  c.fillStyle = b.skinColor;
-  c.beginPath();
-  c.arc(0, -10, 11, 0, Math.PI * 2);
-  c.fill();
-  c.stroke();
-
-  // Hair cap
-  c.fillStyle = b.hairColor;
-  c.beginPath();
-  c.arc(0, -13, 11.2, Math.PI, Math.PI * 2);
-  c.lineTo(11, -9);
-  c.quadraticCurveTo(0, -14, -11, -9);
-  c.closePath();
-  c.fill();
-  c.stroke();
-
-  // Eyes & smile
-  c.fillStyle = "#4a3b32";
-  c.beginPath();
-  c.arc(-3.5, -9, 1.5, 0, Math.PI * 2);
-  c.arc(3.5, -9, 1.5, 0, Math.PI * 2);
-  c.fill();
-  c.beginPath();
-  c.arc(0, -6.5, 3, 0.1, Math.PI - 0.1);
-  c.stroke();
-
-  // Hat / Accessory
-  if (b.hat === "beret") {
-    c.fillStyle = "#c85c52";
-    c.beginPath();
-    c.ellipse(-2, -20, 12, 5, -0.2, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-  } else if (b.hat === "sunhat") {
-    c.fillStyle = "#edd08a";
-    c.beginPath();
-    c.ellipse(0, -19, 16, 4.5, 0, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-  } else if (b.hat === "sakura") {
-    c.font = "12px serif";
-    c.textAlign = "center";
-    c.fillText("🌸", 9, -15);
-  } else if (b.hat === "crown") {
-    c.font = "13px serif";
-    c.textAlign = "center";
-    c.fillText("👑", 0, -21);
+  if (mat.kind === "water") {
+    ctx.strokeStyle = "rgba(255,255,255,0.32)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x + 6, y + 14);
+    ctx.lineTo(x + 20, y + 14);
+    ctx.moveTo(x + 15, y + 24);
+    ctx.lineTo(x + 30, y + 24);
+    ctx.stroke();
+    return;
   }
 
-  // Tiny paintbrush
-  c.strokeStyle = "#8a5a3c";
-  c.lineWidth = 2.5;
-  c.beginPath();
-  c.moveTo(9, 8);
-  c.lineTo(18, -2);
-  c.stroke();
-  c.fillStyle = "#e89b72";
-  c.beginPath();
-  c.arc(19, -3, 3, 0, Math.PI * 2);
-  c.fill();
+  if (mat.kind === "road" || mat.kind === "crosswalk") {
+    ctx.fillStyle = "#4b4f57";
+    ctx.fillRect(x, y, TILE, TILE);
+    ctx.strokeStyle = "rgba(236, 233, 226, 0.55)";
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y + TILE / 2);
+    ctx.lineTo(x + TILE, y + TILE / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (mat.kind === "crosswalk") {
+      ctx.fillStyle = "rgba(236, 233, 226, 0.7)";
+      for (let i = 4; i < TILE - 4; i += 7) {
+        ctx.fillRect(x + i, y + 6, 3, TILE - 12);
+      }
+    }
+    return;
+  }
 
-  c.restore();
+  if (mat.kind === "bridge") {
+    ctx.fillStyle = "#7aa7bd";
+    ctx.fillRect(x, y, TILE, TILE);
+    ctx.fillStyle = "#9c8063";
+    ctx.fillRect(x, y + 5, TILE, TILE - 10);
+    ctx.strokeStyle = "#4a3b32";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x, y + 5, TILE, TILE - 10);
+    return;
+  }
+
+  if (mat.kind === "tree" || mat.kind === "pine") {
+    ctx.fillStyle = "rgba(30, 32, 36, 0.18)";
+    ctx.beginPath();
+    ctx.ellipse(x + 20, y + 24, 11, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = mat.color;
+    ctx.beginPath();
+    ctx.arc(x + 18, y + 17, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(40, 35, 30, 0.35)";
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    return;
+  }
+
+  if (mat.kind === "house" || mat.kind === "villa" || mat.kind === "shop" || mat.kind === "office") {
+    // Drop shadow
+    ctx.fillStyle = "rgba(20, 22, 26, 0.22)";
+    ctx.fillRect(x + 7, y + 8, TILE - 12, TILE - 12);
+
+    // Building body
+    ctx.fillStyle = mat.color;
+    ctx.fillRect(x + 5, y + 6, TILE - 12, TILE - 13);
+    ctx.strokeStyle = "rgba(35, 30, 26, 0.5)";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x + 5, y + 6, TILE - 12, TILE - 13);
+
+    // Roof ridge / glass highlight
+    ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.fillRect(x + 8, y + 9, TILE - 18, 7);
+
+    // Lit windows at sunset / night
+    if (state.timeOfDay !== "day") {
+      ctx.fillStyle = "#f5d37a";
+      ctx.fillRect(x + 9, y + 20, 4, 4);
+      ctx.fillRect(x + 17, y + 20, 4, 4);
+    }
+    return;
+  }
+
+  if (mat.kind === "midrise" || mat.kind === "tower") {
+    const pad = mat.kind === "tower" ? 4 : 6;
+    ctx.fillStyle = "rgba(15, 17, 20, 0.3)";
+    ctx.fillRect(x + pad + 3, y + pad + 3, TILE - pad * 2, TILE - pad * 2);
+
+    ctx.fillStyle = mat.color;
+    ctx.fillRect(x + pad, y + pad, TILE - pad * 2, TILE - pad * 2);
+    ctx.strokeStyle = "rgba(25, 28, 34, 0.65)";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x + pad, y + pad, TILE - pad * 2, TILE - pad * 2);
+
+    // Window grid
+    ctx.fillStyle = state.timeOfDay === "day" ? "rgba(255,255,255,0.35)" : "#f5d37a";
+    for (let wy = y + pad + 4; wy < y + TILE - pad - 4; wy += 6) {
+      for (let wx = x + pad + 4; wx < x + TILE - pad - 4; wx += 6) {
+        ctx.fillRect(wx, wy, 3, 3);
+      }
+    }
+    return;
+  }
+
+  if (mat.kind === "fountain" || mat.kind === "solar" || mat.kind === "lamp" || mat.kind === "flowers" || mat.kind === "hedge" || mat.kind === "deck" || mat.kind === "plaza") {
+    ctx.fillStyle = mat.color;
+    ctx.beginPath();
+    ctx.roundRect(x + 6, y + 6, TILE - 12, TILE - 12, 6);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(40, 35, 30, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    if (mat.kind === "lamp" && state.timeOfDay !== "day") {
+      const glow = ctx.createRadialGradient(x + 18, y + 18, 2, x + 18, y + 18, 24);
+      glow.addColorStop(0, "rgba(248, 214, 120, 0.7)");
+      glow.addColorStop(1, "rgba(248, 214, 120, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x + 18, y + 18, 24, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
-function renderWorld() {
-  // Paper background
-  ctx.fillStyle = paperPattern;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+function render() {
+  ctx.save();
+  ctx.scale(SCALE_X, SCALE_Y);
 
-  // Subtle hand-drawn grid lines
-  ctx.strokeStyle = "rgba(138, 118, 98, 0.13)";
-  ctx.lineWidth = 1;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const mat = MATERIALS.find(m => m.id === state.grid[r][c]) || MATERIALS[0];
+      drawTile(r, c, mat);
+    }
+  }
+
+  // Drafting grid lines
+  ctx.strokeStyle = "rgba(30, 32, 36, 0.12)";
+  ctx.lineWidth = 0.75;
   for (let r = 0; r <= ROWS; r++) {
     ctx.beginPath();
-    ctx.moveTo(0, r * TILE_SIZE);
-    ctx.lineTo(canvas.width, r * TILE_SIZE);
+    ctx.moveTo(0, r * TILE);
+    ctx.lineTo(COLS * TILE, r * TILE);
     ctx.stroke();
   }
   for (let c = 0; c <= COLS; c++) {
     ctx.beginPath();
-    ctx.moveTo(c * TILE_SIZE, 0);
-    ctx.lineTo(c * TILE_SIZE, canvas.height);
+    ctx.moveTo(c * TILE, 0);
+    ctx.lineTo(c * TILE, ROWS * TILE);
     ctx.stroke();
   }
 
-  // Draw placed materials
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const id = state.grid[r][c];
-      if (!id) continue;
-      const mat = MATERIALS.find(m => m.id === id);
-      if (!mat) continue;
-      const x = c * TILE_SIZE;
-      const y = r * TILE_SIZE;
-      drawRoundedTile(ctx, x, y, TILE_SIZE, 10, mat.color);
-      ctx.font = "22px serif";
-      ctx.fillText(mat.icon, x + TILE_SIZE / 2, y + TILE_SIZE / 2 + 1);
-    }
+  // Hover cursor
+  if (hoverTile.r >= 0 && hoverTile.c >= 0) {
+    ctx.strokeStyle = isBulldoze ? "#d96b6b" : "#c9a66b";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(hoverTile.c * TILE + 1, hoverTile.r * TILE + 1, TILE - 2, TILE - 2);
   }
 
-  // Watercolor bloom ripples
-  blooms.forEach(bl => {
-    ctx.beginPath();
-    ctx.arc(bl.x, bl.y, bl.radius, 0, Math.PI * 2);
-    ctx.fillStyle = bl.color;
-    ctx.globalAlpha = Math.max(0, bl.alpha);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    bl.radius += 2.2;
-    bl.alpha -= 0.04;
-  });
-  blooms = blooms.filter(bl => bl.alpha > 0);
-
-  // Smoothly move builder toward painted tile
-  state.builder.x += (state.builder.targetX - state.builder.x) * 0.14;
-  state.builder.y += (state.builder.targetY - state.builder.y) * 0.14;
-  const bx = state.builder.x * TILE_SIZE;
-  const by = state.builder.y * TILE_SIZE;
-  drawBuilder(ctx, bx, by, 1);
-
-  // Builder name tag
-  ctx.font = "bold 11px Quicksand, sans-serif";
-  ctx.fillStyle = "rgba(74, 59, 50, 0.85)";
-  ctx.fillText(state.builder.name || "Builder", bx, by + 29);
-
-  // Floating chat bubble above builder
-  if (chatBubble && chatBubble.timer > 0) {
-    chatBubble.timer--;
-    ctx.font = "bold 12px Quicksand, sans-serif";
-    const textW = ctx.measureText(chatBubble.text).width + 18;
-    const bubbleX = Math.min(Math.max(bx - textW / 2, 8), canvas.width - textW - 8);
-    const bubbleY = Math.max(by - 58, 8);
-    ctx.fillStyle = "rgba(255, 253, 248, 0.96)";
-    ctx.strokeStyle = "#4a3b32";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(bubbleX, bubbleY, textW, 26, 12);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#4a3b32";
-    ctx.fillText(chatBubble.text, bubbleX + textW / 2, bubbleY + 13);
+  // Time-of-day atmospheric wash
+  if (state.timeOfDay === "sunset") {
+    ctx.fillStyle = "rgba(214, 126, 86, 0.22)";
+    ctx.fillRect(0, 0, COLS * TILE, ROWS * TILE);
+  } else if (state.timeOfDay === "night") {
+    ctx.fillStyle = "rgba(22, 30, 54, 0.45)";
+    ctx.fillRect(0, 0, COLS * TILE, ROWS * TILE);
   }
 
-  requestAnimationFrame(renderWorld);
+  ctx.restore();
+  requestAnimationFrame(render);
 }
 
-/* ---------- PAINTING INPUT ---------- */
-function getTileCoords(e) {
+/* ---------- INPUT ---------- */
+function getTileFromEvent(e) {
   const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
-  const col = Math.floor(((e.clientX - rect.left) * scaleX) / TILE_SIZE);
-  const row = Math.floor(((e.clientY - rect.top) * scaleY) / TILE_SIZE);
-  return { row, col };
+  const x = ((e.clientX - rect.left) / rect.width) * (COLS * TILE);
+  const y = ((e.clientY - rect.top) / rect.height) * (ROWS * TILE);
+  return { r: Math.floor(y / TILE), c: Math.floor(x / TILE) };
 }
 
-function paintTile(e, forceErase = false) {
-  const { row, col } = getTileCoords(e);
-  if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
+function applyBrush(e, forceErase = false) {
+  const { r, c } = getTileFromEvent(e);
+  if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return;
 
-  state.builder.targetX = col + 0.5;
-  state.builder.targetY = row + 0.5;
-
-  if (forceErase || isEraser) {
-    state.grid[row][col] = 0;
-  } else {
-    state.grid[row][col] = selectedMatId;
-    const mat = MATERIALS.find(m => m.id === selectedMatId);
-    if (mat) {
-      blooms.push({
-        x: col * TILE_SIZE + TILE_SIZE / 2,
-        y: row * TILE_SIZE + TILE_SIZE / 2,
-        radius: 8,
-        color: mat.color,
-        alpha: 0.55
-      });
+  if (forceErase || isBulldoze) {
+    if (state.grid[r][c] !== 1) {
+      state.grid[r][c] = 1;
+      recalcTelemetry();
+      saveState(false);
     }
-  }
-  saveState();
-}
-
-canvas.addEventListener("pointerdown", e => {
-  isPainting = true;
-  paintTile(e, e.button === 2);
-});
-canvas.addEventListener("pointermove", e => {
-  if (isPainting) paintTile(e, e.buttons === 2);
-});
-window.addEventListener("pointerup", () => { isPainting = false; });
-canvas.addEventListener("contextmenu", e => e.preventDefault());
-
-/* ---------- QUICK CHAT & SPEECH BUBBLE ---------- */
-function showSpeechBubble(text) {
-  chatBubble = { text, timer: 160 };
-}
-
-document.querySelectorAll(".emote-btn").forEach(btn => {
-  btn.addEventListener("click", () => showSpeechBubble(btn.dataset.msg));
-});
-
-/* ---------- BUTTONS & MODALS ---------- */
-document.getElementById("btn-save").addEventListener("click", () => saveState(true));
-
-document.getElementById("btn-clear").addEventListener("click", () => {
-  if (confirm("Clear your whole watercolor canvas?")) {
-    state.grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
-    saveState();
-  }
-});
-
-document.getElementById("btn-daily").addEventListener("click", () => {
-  const today = new Date().toISOString().slice(0, 10);
-  if (state.lastDaily === today) {
-    showSpeechBubble("Already claimed today! ☀️");
     return;
   }
-  state.lastDaily = today;
-  state.coins += 50;
-  updateTopStats();
-  saveState();
-  showSpeechBubble("Daily +50 coins! 🪙");
+
+  const mat = MATERIALS.find(m => m.id === selectedId);
+  if (!mat || state.grid[r][c] === mat.id) return;
+
+  if (state.budget < mat.cost) {
+    toast(`Insufficient budget ($${mat.cost} required).`, true);
+    isPointerDown = false;
+    return;
+  }
+
+  state.budget -= mat.cost;
+  state.grid[r][c] = mat.id;
+  recalcTelemetry();
+  saveState(false);
+}
+
+canvas.addEventListener("pointermove", e => {
+  hoverTile = getTileFromEvent(e);
+  if (hoverTile.r >= 0 && hoverTile.r < ROWS && hoverTile.c >= 0 && hoverTile.c < COLS) {
+    document.getElementById("coord-readout").textContent = `TILE: ${hoverTile.c}, ${hoverTile.r}`;
+  }
+  if (isPointerDown) applyBrush(e, e.buttons === 2);
 });
 
-document.getElementById("btn-postcard").addEventListener("click", () => {
+canvas.addEventListener("pointerdown", e => {
+  isPointerDown = true;
+  applyBrush(e, e.button === 2);
+});
+
+window.addEventListener("pointerup", () => { isPointerDown = false; });
+canvas.addEventListener("mouseleave", () => { hoverTile = { r: -1, c: -1 }; });
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+/* ---------- CONTROLS ---------- */
+document.querySelectorAll(".light-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".light-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.timeOfDay = btn.dataset.time;
+    saveState(false);
+  });
+});
+
+document.getElementById("btn-save").addEventListener("click", () => saveState(true));
+document.getElementById("btn-starter").addEventListener("click", () => buildStarterTown(true));
+
+document.getElementById("btn-clear").addEventListener("click", () => {
+  state.grid = Array.from({ length: ROWS }, () => Array(COLS).fill(1));
+  recalcTelemetry();
+  saveState(false);
+  toast("Canvas cleared to meadow.");
+});
+
+document.getElementById("btn-export").addEventListener("click", () => {
   const out = document.createElement("canvas");
   out.width = canvas.width + 48;
-  out.height = canvas.height + 92;
+  out.height = canvas.height + 84;
   const oCtx = out.getContext("2d");
 
-  // Cream postcard frame
-  oCtx.fillStyle = "#fffdf8";
+  oCtx.fillStyle = "#f5efe4";
   oCtx.fillRect(0, 0, out.width, out.height);
-  oCtx.strokeStyle = "#dfd0bc";
-  oCtx.lineWidth = 4;
-  oCtx.strokeRect(2, 2, out.width - 4, out.height - 4);
-
   oCtx.drawImage(canvas, 24, 24);
 
-  oCtx.fillStyle = "#4a3b32";
-  oCtx.font = "bold 24px 'Patrick Hand', cursive";
-  oCtx.fillText(`${state.worldName} — by ${state.builder.name}`, 28, out.height - 32);
-  oCtx.font = "14px Quicksand, sans-serif";
+  oCtx.fillStyle = "#272a30";
+  oCtx.font = "600 15px Inter, sans-serif";
+  oCtx.fillText(`HELLOWORLD! ARCHITECTURAL PRINT  •  POP ${state.pop}  •  $${state.budget.toLocaleString()}`, 24, out.height - 22);
+
   oCtx.textAlign = "right";
-  oCtx.fillStyle = "#7a6558";
-  oCtx.fillText("Painted on hello.edscodehub.com", out.width - 28, out.height - 32);
+  oCtx.fillStyle = "#6b717e";
+  oCtx.fillText("hello.edscodehub.com", out.width - 24, out.height - 22);
 
   const link = document.createElement("a");
-  link.download = `${state.worldName.replace(/\s+/g, "-").toLowerCase()}-postcard.png`;
+  link.download = "helloworld-drafting-print.png";
   link.href = out.toDataURL("image/png");
   link.click();
+  toast("Exported architectural print.");
 });
 
-document.getElementById("btn-login").addEventListener("click", () => {
-  alert("Gmail Sign-In & live room chat will connect via Firebase in the next step! For now, your city auto-saves locally on this device.");
-});
+// Pro Modal
+const proModal = document.getElementById("modal-pro");
+document.getElementById("btn-pro").addEventListener("click", () => proModal.classList.remove("hidden"));
+document.getElementById("close-pro").addEventListener("click", () => proModal.classList.add("hidden"));
 
-// Modals open / close
-document.getElementById("btn-builder").addEventListener("click", () => {
-  openBuilderModal();
-});
-document.getElementById("btn-shop").addEventListener("click", () => {
-  document.getElementById("modal-shop").classList.remove("hidden");
-});
-document.querySelectorAll(".close-modal").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.getElementById(btn.dataset.close).classList.add("hidden");
-  });
-});
-
-/* ---------- BUILDER CUSTOMIZATION ---------- */
-const previewCanvas = document.getElementById("builderPreview");
-const pCtx = previewCanvas.getContext("2d");
-let tempBuilder = { ...state.builder };
-
-function renderSwatches(containerId, colors, key) {
-  const wrap = document.getElementById(containerId);
-  wrap.innerHTML = "";
-  colors.forEach(col => {
-    const dot = document.createElement("div");
-    dot.className = `swatch-dot${tempBuilder[key] === col ? " active" : ""}`;
-    dot.style.background = col;
-    dot.addEventListener("click", () => {
-      tempBuilder[key] = col;
-      renderSwatches(containerId, colors, key);
-      renderBuilderPreview();
-    });
-    wrap.appendChild(dot);
-  });
-}
-
-function renderBuilderPreview() {
-  pCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-  drawBuilder(pCtx, 60, 68, 1.9, tempBuilder);
-}
-
-function openBuilderModal() {
-  tempBuilder = { ...state.builder };
-  document.getElementById("builder-name").value = tempBuilder.name;
-  document.getElementById("builder-hat").value = tempBuilder.hat;
-  renderSwatches("hair-swatches", HAIR_COLORS, "hairColor");
-  renderSwatches("skin-swatches", SKIN_COLORS, "skinColor");
-  renderSwatches("apron-swatches", APRON_COLORS, "apronColor");
-  renderBuilderPreview();
-  document.getElementById("modal-builder").classList.remove("hidden");
-}
-
-document.getElementById("builder-hat").addEventListener("change", e => {
-  const val = e.target.value;
-  if ((val === "sakura" || val === "crown") && !state.unlockedAllPro) {
-    alert("This accessory is part of the Pro Pack (51–100)!");
-    e.target.value = "none";
-    tempBuilder.hat = "none";
-  } else {
-    tempBuilder.hat = val;
-  }
-  renderBuilderPreview();
-});
-
-document.getElementById("btn-apply-builder").addEventListener("click", () => {
-  tempBuilder.name = document.getElementById("builder-name").value.trim() || "Builder";
-  state.builder = { ...state.builder, ...tempBuilder };
-  saveState();
-  document.getElementById("modal-builder").classList.add("hidden");
-  showSpeechBubble(`Hi, I'm ${state.builder.name}! 🎨`);
-});
-
-/* ---------- PRO UNLOCK CODE ---------- */
-document.getElementById("btn-unlock-code").addEventListener("click", () => {
-  const code = document.getElementById("unlock-code-input").value.trim().toUpperCase();
-  const status = document.getElementById("unlock-status");
-  if (code === "PAINTPRO") {
+document.getElementById("btn-unlock-pro").addEventListener("click", () => {
+  const code = document.getElementById("pro-code").value.trim().toUpperCase();
+  if (code === "STUDIO50") {
     state.unlockedAllPro = true;
-    saveState();
-    renderPalette();
-    status.textContent = "✅ All 51–100 watercolor materials & Pro hats unlocked!";
-    status.style.color = "#2e7d32";
-    showSpeechBubble("Pro Pack unlocked! ✨");
+    saveState(false);
+    renderMaterials();
+    proModal.classList.add("hidden");
+    toast("Pro Architectural Pack (51–100) unlocked.");
   } else {
-    status.textContent = "❌ Invalid code. Try PAINTPRO to test it!";
-    status.style.color = "#b71c1c";
+    toast("Invalid code. Try STUDIO50 to test.", true);
   }
 });
 
-/* ---------- START ---------- */
+/* ---------- INIT ---------- */
 loadState();
-renderPalette();
-renderWorld();
+renderMaterials();
+updateInspector(MATERIALS[0]);
+render();
