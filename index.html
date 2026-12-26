@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelloWorld! — Watercolor City Builder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Top Watercolor Header -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">🎨</span>
+      <div>
+        <h1>HelloWorld!</h1>
+        <p class="tagline">Paint your cozy watercolor home & city</p>
+      </div>
+    </div>
+
+    <div class="top-stats">
+      <div class="pill coin-pill" title="In-game coins">🪙 <span id="coin-count">120</span></div>
+      <div class="pill" id="world-badge">🏡 <span id="current-world-name">My Watercolor Town</span></div>
+      <button id="btn-builder" class="btn-soft">🧑‍🎨 Builder</button>
+      <button id="btn-save" class="btn-accent">💾 Save</button>
+      <button id="btn-postcard" class="btn-soft">📸 Postcard</button>
+      <button id="btn-shop" class="btn-gold">✨ Pro (51–100)</button>
+      <button id="btn-login" class="btn-ink">Sign in</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Left: Wooden Artist Palette (100 Materials) -->
+    <aside class="palette-panel">
+      <div class="palette-header">
+        <h2>Paint Palette</h2>
+        <button id="btn-eraser" class="btn-eraser" title="Right-click also erases">🧽 Erase</button>
+      </div>
+
+      <div class="cat-tabs" id="cat-tabs">
+        <button class="cat-tab active" data-cat="nature">Nature</button>
+        <button class="cat-tab" data-cat="home">Home</button>
+        <button class="cat-tab" data-cat="city">City</button>
+        <button class="cat-tab" data-cat="decor">Decor</button>
+        <button class="cat-tab pro-tab" data-cat="pro">✨ 51–100</button>
+      </div>
+
+      <div id="materials-grid" class="materials-grid"></div>
+
+      <div class="palette-footer">
+        <p id="selected-label">Selected: <strong>Grass</strong></p>
+        <small>Tip: Click/drag to paint • Right-click to erase</small>
+      </div>
+    </aside>
+
+    <!-- Center: Watercolor Paper Canvas -->
+    <section class="canvas-stage">
+      <div class="paper-frame">
+        <canvas id="worldCanvas" width="768" height="576"></canvas>
+        <div id="chat-bubble-layer" class="bubble-layer"></div>
+      </div>
+
+      <!-- Bottom Quick Controls & Cozy Emote Chat -->
+      <div class="stage-bar">
+        <div class="emote-bar">
+          <span>Quick Chat:</span>
+          <button class="emote-btn" data-msg="Love your house! 🏡">🏡 Nice!</button>
+          <button class="emote-btn" data-msg="So creative! 🎨">🎨 Creative!</button>
+          <button class="emote-btn" data-msg="Painting my dream city! ✨">✨ Painting!</button>
+          <button class="emote-btn" data-msg="HelloWorld! 👋">👋 Hi!</button>
+        </div>
+        <div class="world-actions">
+          <button id="btn-clear" class="btn-mini">Clear Canvas</button>
+          <button id="btn-daily" class="btn-mini gold">🎁 Daily +50</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Builder Customization Modal -->
+  <div id="modal-builder" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>🧑‍🎨 Customize Your Builder</h3>
+        <button class="close-modal" data-close="modal-builder">✕</button>
+      </div>
+      <div class="builder-preview-wrap">
+        <canvas id="builderPreview" width="120" height="120"></canvas>
+      </div>
+      <label>Builder Name
+        <input type="text" id="builder-name" maxlength="16" placeholder="e.g., Edz" />
+      </label>
+      <div class="swatch-row">
+        <span>Hair Color:</span>
+        <div id="hair-swatches" class="swatches"></div>
+      </div>
+      <div class="swatch-row">
+        <span>Skin Tone:</span>
+        <div id="skin-swatches" class="swatches"></div>
+      </div>
+      <div class="swatch-row">
+        <span>Apron Color:</span>
+        <div id="apron-swatches" class="swatches"></div>
+      </div>
+      <div class="swatch-row">
+        <span>Hat / Accessory:</span>
+        <select id="builder-hat">
+          <option value="none">None (Free)</option>
+          <option value="beret">Painter Beret (Free)</option>
+          <option value="sunhat">Straw Sunhat (Free)</option>
+          <option value="sakura">🌸 Sakura Clip (Pro)</option>
+          <option value="crown">👑 Golden Crown (Pro)</option>
+        </select>
+      </div>
+      <button id="btn-apply-builder" class="btn-accent full-btn">Save Builder</button>
+    </div>
+  </div>
+
+  <!-- Pro Pack / Unlock Code Modal -->
+  <div id="modal-shop" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>✨ Unlock Materials 51–100</h3>
+        <button class="close-modal" data-close="modal-shop">✕</button>
+      </div>
+      <p>Unlock all <strong>50 rare watercolor materials</strong> (Sakura trees, glowing lanterns, koi ponds, glass domes, hot air balloons & more) plus exclusive builder accessories!</p>
+      <div class="unlock-box">
+        <input type="text" id="unlock-code-input" placeholder="Enter unlock code (demo: PAINTPRO)" />
+        <button id="btn-unlock-code" class="btn-gold full-btn">Unlock Permanently</button>
+      </div>
+      <p id="unlock-status" class="status-msg"></p>
+      <small>You can also buy individual Pro items using your in-game coins right from the <strong>✨ 51–100</strong> tab!</small>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <p>HelloWorld! Watercolor Builder • Made with pure HTML, CSS & JS • hello.edscodehub.com</p>
+  </footer>
+
+  <script src="materials.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
