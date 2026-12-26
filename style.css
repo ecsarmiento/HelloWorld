@@ -101,21 +101,18 @@ body {
 .metric .value.positive {
   color: var(--green);
 }
-
 /* Buttons */
 .top-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-
 button {
   font-family: inherit;
   cursor: pointer;
   border: none;
   transition: all 0.15s ease;
 }
-
 .btn {
   background: var(--panel-light);
   color: var(--text);
@@ -125,17 +122,14 @@ button {
   font-size: 0.8rem;
   font-weight: 600;
 }
-
 .btn:hover {
   background: #3d424d;
 }
-
 .btn-pro {
   background: var(--accent);
   color: #191b1f;
   border-color: var(--accent);
 }
-
 .btn-pro:hover {
   background: #d8b87e;
 }
